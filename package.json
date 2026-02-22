@@ -1,0 +1,18 @@
+{
+  "name": "ceaser-contracts",
+  "version": "1.0.0",
+  "description": "Ceaser Protocol -- Formally Verified Smart Contracts",
+  "private": true,
+  "scripts": {
+    "compile": "npx hardhat compile",
+    "certora": "docker build -t ceaser-certora certora/ && docker run --rm -e CERTORAKEY=$CERTORAKEY -v $(pwd):/project ceaser-certora"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "@openzeppelin/contracts": "^5.0.0",
+    "hardhat": "^2.19.0",
+    "poseidon-solidity": "^0.0.5"
+  },
+  "author": "Ceaser Protocol",
+  "license": "MIT"
+}
