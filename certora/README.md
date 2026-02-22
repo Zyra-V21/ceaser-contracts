@@ -8,13 +8,13 @@ Formal verification of the Ceaser privacy protocol smart contracts using the [Ce
 
 | Specification | Rules | Sanity | Report |
 |---|---|---|---|
-| zkWrapper | 44/44 | basic | [View Report](https://prover.certora.com/output/9721023/c8f8a8207b534e4f8d4f81f734e98892) |
-| merkleTree | 12/12 | basic | [View Report](https://prover.certora.com/output/9721023/21b9a09e8b7045b488c6a21cb876a8c3) |
-| rateLimiter | 9/9 | basic | [View Report](https://prover.certora.com/output/9721023/a27b0dedf26d4b2d80176fa4dc6524e5) |
-| denomination | 6/6 | basic | [View Report](https://prover.certora.com/output/9721023/5cb861ad76a54023b56d34f1b2f6b0aa) |
-| ghosts | 5/5 | none | [View Report](https://prover.certora.com/output/9721023/c4a1449a3d9c4f569ef679a21ee3dfa8) |
-| liveness | 7/7 | basic | [View Report](https://prover.certora.com/output/9721023/61de1731c8674534ba1b3a20d48e6d99) |
-| reentrancy | 2/2 | basic | [View Report](https://prover.certora.com/output/9721023/46ab84b3ec74447385a37a37dbe28470) |
+| zkWrapper | 44/44 | basic | [View Report](https://prover.certora.com/output/9721023/847954515e5e465f92231a687e721aa9?anonymousKey=ea31fad945d9ea3656d83f2d29f4d21c418a830d) |
+| merkleTree | 12/12 | basic | [View Report](https://prover.certora.com/output/9721023/c2e2f37eb50b49658e131f9b371bc065?anonymousKey=1c28be64e8eeb18715b6eccbcabf1660edc16f41) |
+| rateLimiter | 9/9 | basic | [View Report](https://prover.certora.com/output/9721023/5b141c80aadc402aab4274829daf336f?anonymousKey=5f8f02218442aed1a55ef263e0fecb4514f14482) |
+| denomination | 6/6 | basic | [View Report](https://prover.certora.com/output/9721023/73a22457d87e4f238b77627b02bc0bd6?anonymousKey=b13b524a0ac168eeee03732b63d7d5510c83aa14) |
+| ghosts | 5/5 | none | [View Report](https://prover.certora.com/output/9721023/a88de40cef334babb22d8f94e90e3afb?anonymousKey=95420f92adaa6bd8822dea39197b6dcd4176f453) |
+| liveness | 7/7 | basic | [View Report](https://prover.certora.com/output/9721023/a959c10f92f0401e9f44036ec451976c?anonymousKey=a1812dba942b47b9edf0a8822b5019edec6778dd) |
+| reentrancy | 2/2 | basic | [View Report](https://prover.certora.com/output/9721023/d38ad8b11c354fbeb6cf45258a726508?anonymousKey=9e928a5c6358c48e4c9982fe08a72424150895a4) |
 
 ## Specification Details
 
