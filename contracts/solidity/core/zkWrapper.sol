@@ -213,8 +213,8 @@ contract zkWrapper is
         (uint256 protocolFee, uint256 treasuryShare, uint256 relayerAlloc, ) = _calculateFees(amount);
         if (msg.value != amount + protocolFee) revert InsufficientETH();
 
-        // Rate limiting (global per-block + per-address per-hour)
-        _checkShieldLimit(amount, msg.sender);
+        // Rate limiting (per-asset, global per-block + per-address per-hour)
+        _checkShieldLimit(amount, msg.sender, ETH_ASSET_ID);
 
         // Verify UltraHonk proof
         // Public inputs order MUST match shield/src/main.nr: amount, asset_id, commitment
@@ -268,8 +268,8 @@ contract zkWrapper is
         // Calculate fees — user pays amount + protocolFee in tokens
         (uint256 protocolFee, uint256 treasuryShare, uint256 relayerAlloc, ) = _calculateFees(amount);
 
-        // Rate limiting (global per-block + per-address per-hour)
-        _checkShieldLimit(amount, msg.sender);
+        // Rate limiting (per-asset, global per-block + per-address per-hour)
+        _checkShieldLimit(amount, msg.sender, assetId);
 
         // Verify UltraHonk proof
         // Public inputs order MUST match shield/src/main.nr: amount, asset_id, commitment
@@ -369,8 +369,8 @@ contract zkWrapper is
         if (!DenominationLib.isValid(amount)) revert InvalidDenomination(amount);
         if (recipient == address(0)) revert InvalidRecipient();
 
-        // Rate limiting (global per-block + per-address per-hour)
-        _checkBurnLimit(amount, msg.sender);
+        // Rate limiting (per-asset, global per-block + per-address per-hour)
+        _checkBurnLimit(amount, msg.sender, assetId);
 
         // Verify UltraHonk proof
         // Public inputs order MUST match burn/src/main.nr: root, nullifier_hash, amount, asset_id, recipient
@@ -486,6 +486,20 @@ contract zkWrapper is
     function setRelayerFund(address _relayerFund) external onlyOwner {
         require(_relayerFund != address(0), "Invalid relayer fund");
         relayerFund = _relayerFund;
+    }
+
+    /// @notice Configure per-asset shield rate limits (0 = restore defaults)
+    /// @dev SlowMist N1 fix: allows asset-specific quotas so low-value tokens
+    ///      cannot consume the shared global capacity used by ETH or other assets.
+    function setAssetShieldLimits(uint256 assetId, uint256 perBlock, uint256 perAddrHour) external onlyOwner {
+        require(assetId == ETH_ASSET_ID || registeredAssets[assetId] != address(0), "Asset not registered");
+        _setAssetShieldLimits(assetId, perBlock, perAddrHour);
+    }
+
+    /// @notice Configure per-asset burn (unshield) rate limits (0 = restore defaults)
+    function setAssetBurnLimits(uint256 assetId, uint256 perBlock, uint256 perAddrHour) external onlyOwner {
+        require(assetId == ETH_ASSET_ID || registeredAssets[assetId] != address(0), "Asset not registered");
+        _setAssetBurnLimits(assetId, perBlock, perAddrHour);
     }
 
     // ============ RECEIVE ============

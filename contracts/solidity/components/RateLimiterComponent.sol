@@ -3,104 +3,145 @@ pragma solidity ^0.8.20;
 
 /**
  * @title RateLimiterComponent
- * @notice Two-tier rate limiting: global per-block + per-address per-hour
- * @dev Global limits prevent single-block drain attacks.
- *      Per-address limits prevent individual whale abuse.
+ * @notice Per-asset, two-tier rate limiting: global per-block + per-address per-hour.
+ * @dev Each registered asset has its own independent quota so that a low-value
+ *      ERC20 cannot consume the shared per-block capacity for ETH or other assets
+ *      (SlowMist N1). Limits are configurable per asset; unconfigured assets fall
+ *      back to the DEFAULT_* constants.
  *      Hour windows use `block.timestamp / 3600` as key (fixed 1-hour windows).
  */
 abstract contract RateLimiterComponent {
-    // ============ GLOBAL LIMITS (per block) ============
+    // ============ DEFAULTS (fallback when no per-asset override is set) ============
 
-    uint256 public constant MAX_SHIELD_PER_BLOCK = 1000 ether;
-    uint256 public constant MAX_BURN_PER_BLOCK = 100 ether;
+    uint256 public constant DEFAULT_MAX_SHIELD_PER_BLOCK = 1000 ether;
+    uint256 public constant DEFAULT_MAX_BURN_PER_BLOCK = 100 ether;
+    uint256 public constant DEFAULT_MAX_SHIELD_PER_ADDR_HOUR = 50 ether;
+    uint256 public constant DEFAULT_MAX_BURN_PER_ADDR_HOUR = 50 ether;
 
-    // ============ PER-ADDRESS LIMITS (per hour) ============
+    // ============ PER-ASSET CONFIGURABLE LIMITS (0 = use default) ============
 
-    uint256 public constant MAX_SHIELD_PER_ADDR_HOUR = 50 ether;
-    uint256 public constant MAX_BURN_PER_ADDR_HOUR = 50 ether;
+    mapping(uint256 assetId => uint256) public assetMaxShieldPerBlock;
+    mapping(uint256 assetId => uint256) public assetMaxBurnPerBlock;
+    mapping(uint256 assetId => uint256) public assetMaxShieldPerAddrHour;
+    mapping(uint256 assetId => uint256) public assetMaxBurnPerAddrHour;
 
-    // ============ STORAGE ============
+    // ============ STORAGE (counters keyed by assetId) ============
 
-    /// @notice Total shielded per block (global)
-    mapping(uint256 => uint256) public blockShieldTotals;
+    /// @notice Total shielded per (asset, block)
+    mapping(uint256 assetId => mapping(uint256 blockNumber => uint256)) public blockShieldTotals;
 
-    /// @notice Total burned per block (global)
-    mapping(uint256 => uint256) public blockBurnTotals;
+    /// @notice Total burned per (asset, block)
+    mapping(uint256 assetId => mapping(uint256 blockNumber => uint256)) public blockBurnTotals;
 
     /// @notice Per-address shield totals per hour window
-    /// key: keccak256(address, hourWindow)
+    /// key: keccak256(address, hourWindow, assetId, isShield=true)
     mapping(bytes32 => uint256) public addrShieldTotals;
 
     /// @notice Per-address burn totals per hour window
+    /// key: keccak256(address, hourWindow, assetId, isShield=false)
     mapping(bytes32 => uint256) public addrBurnTotals;
 
     // ============ EVENTS ============
 
     event RateLimitWarning(
         string operationType,
+        uint256 indexed assetId,
         uint256 blockNumber,
         uint256 currentTotal,
         uint256 limit
     );
 
+    event AssetShieldLimitsSet(uint256 indexed assetId, uint256 perBlock, uint256 perAddrHour);
+    event AssetBurnLimitsSet(uint256 indexed assetId, uint256 perBlock, uint256 perAddrHour);
+
     // ============ ERRORS ============
 
-    error ShieldRateLimitExceeded(uint256 current, uint256 limit);
-    error BurnRateLimitExceeded(uint256 current, uint256 limit);
-    error ShieldAddrLimitExceeded(address addr, uint256 current, uint256 limit);
-    error BurnAddrLimitExceeded(address addr, uint256 current, uint256 limit);
+    error ShieldRateLimitExceeded(uint256 assetId, uint256 current, uint256 limit);
+    error BurnRateLimitExceeded(uint256 assetId, uint256 current, uint256 limit);
+    error ShieldAddrLimitExceeded(address addr, uint256 assetId, uint256 current, uint256 limit);
+    error BurnAddrLimitExceeded(address addr, uint256 assetId, uint256 current, uint256 limit);
 
     // ============ INTERNAL FUNCTIONS ============
 
-    /**
-     * @notice Get current hour window key for an address
-     */
-    function _addrHourKey(address addr, bool isShield) internal view returns (bytes32) {
-        uint256 hourWindow = block.timestamp / 3600;
-        return keccak256(abi.encodePacked(addr, hourWindow, isShield));
+    function _shieldLimitsFor(uint256 assetId) internal view returns (uint256 perBlock, uint256 perAddrHour) {
+        perBlock = assetMaxShieldPerBlock[assetId];
+        if (perBlock == 0) perBlock = DEFAULT_MAX_SHIELD_PER_BLOCK;
+        perAddrHour = assetMaxShieldPerAddrHour[assetId];
+        if (perAddrHour == 0) perAddrHour = DEFAULT_MAX_SHIELD_PER_ADDR_HOUR;
+    }
+
+    function _burnLimitsFor(uint256 assetId) internal view returns (uint256 perBlock, uint256 perAddrHour) {
+        perBlock = assetMaxBurnPerBlock[assetId];
+        if (perBlock == 0) perBlock = DEFAULT_MAX_BURN_PER_BLOCK;
+        perAddrHour = assetMaxBurnPerAddrHour[assetId];
+        if (perAddrHour == 0) perAddrHour = DEFAULT_MAX_BURN_PER_ADDR_HOUR;
     }
 
     /**
-     * @notice Check and update shield rate limits (global + per-address)
-     * @param amount Amount being shielded
-     * @param sender Address performing the shield
+     * @notice Get the current hour-window key for (address, asset, operation).
      */
-    function _checkShieldLimit(uint256 amount, address sender) internal {
-        // Global per-block limit
-        uint256 blockTotal = blockShieldTotals[block.number] + amount;
-        if (blockTotal > MAX_SHIELD_PER_BLOCK) {
-            revert ShieldRateLimitExceeded(blockTotal, MAX_SHIELD_PER_BLOCK);
-        }
-        blockShieldTotals[block.number] = blockTotal;
+    function _addrHourKey(address addr, uint256 assetId, bool isShield) internal view returns (bytes32) {
+        uint256 hourWindow = block.timestamp / 3600;
+        return keccak256(abi.encodePacked(addr, hourWindow, assetId, isShield));
+    }
 
-        // Per-address per-hour limit
-        bytes32 key = _addrHourKey(sender, true);
+    /**
+     * @notice Check and update shield rate limits scoped to a single asset.
+     */
+    function _checkShieldLimit(uint256 amount, address sender, uint256 assetId) internal {
+        (uint256 perBlock, uint256 perAddrHour) = _shieldLimitsFor(assetId);
+
+        uint256 blockTotal = blockShieldTotals[assetId][block.number] + amount;
+        if (blockTotal > perBlock) {
+            revert ShieldRateLimitExceeded(assetId, blockTotal, perBlock);
+        }
+        blockShieldTotals[assetId][block.number] = blockTotal;
+
+        bytes32 key = _addrHourKey(sender, assetId, true);
         uint256 addrTotal = addrShieldTotals[key] + amount;
-        if (addrTotal > MAX_SHIELD_PER_ADDR_HOUR) {
-            revert ShieldAddrLimitExceeded(sender, addrTotal, MAX_SHIELD_PER_ADDR_HOUR);
+        if (addrTotal > perAddrHour) {
+            revert ShieldAddrLimitExceeded(sender, assetId, addrTotal, perAddrHour);
         }
         addrShieldTotals[key] = addrTotal;
     }
 
     /**
-     * @notice Check and update burn rate limits (global + per-address)
-     * @param amount Amount being burned/unshielded
-     * @param sender Address performing the unshield
+     * @notice Check and update burn rate limits scoped to a single asset.
      */
-    function _checkBurnLimit(uint256 amount, address sender) internal {
-        // Global per-block limit
-        uint256 blockTotal = blockBurnTotals[block.number] + amount;
-        if (blockTotal > MAX_BURN_PER_BLOCK) {
-            revert BurnRateLimitExceeded(blockTotal, MAX_BURN_PER_BLOCK);
-        }
-        blockBurnTotals[block.number] = blockTotal;
+    function _checkBurnLimit(uint256 amount, address sender, uint256 assetId) internal {
+        (uint256 perBlock, uint256 perAddrHour) = _burnLimitsFor(assetId);
 
-        // Per-address per-hour limit
-        bytes32 key = _addrHourKey(sender, false);
+        uint256 blockTotal = blockBurnTotals[assetId][block.number] + amount;
+        if (blockTotal > perBlock) {
+            revert BurnRateLimitExceeded(assetId, blockTotal, perBlock);
+        }
+        blockBurnTotals[assetId][block.number] = blockTotal;
+
+        bytes32 key = _addrHourKey(sender, assetId, false);
         uint256 addrTotal = addrBurnTotals[key] + amount;
-        if (addrTotal > MAX_BURN_PER_ADDR_HOUR) {
-            revert BurnAddrLimitExceeded(sender, addrTotal, MAX_BURN_PER_ADDR_HOUR);
+        if (addrTotal > perAddrHour) {
+            revert BurnAddrLimitExceeded(sender, assetId, addrTotal, perAddrHour);
         }
         addrBurnTotals[key] = addrTotal;
+    }
+
+    /**
+     * @notice Set per-asset shield limits. Passing 0 restores the default.
+     * @dev Inheriting contract must gate this with proper access control.
+     */
+    function _setAssetShieldLimits(uint256 assetId, uint256 perBlock, uint256 perAddrHour) internal {
+        assetMaxShieldPerBlock[assetId] = perBlock;
+        assetMaxShieldPerAddrHour[assetId] = perAddrHour;
+        emit AssetShieldLimitsSet(assetId, perBlock, perAddrHour);
+    }
+
+    /**
+     * @notice Set per-asset burn limits. Passing 0 restores the default.
+     * @dev Inheriting contract must gate this with proper access control.
+     */
+    function _setAssetBurnLimits(uint256 assetId, uint256 perBlock, uint256 perAddrHour) internal {
+        assetMaxBurnPerBlock[assetId] = perBlock;
+        assetMaxBurnPerAddrHour[assetId] = perAddrHour;
+        emit AssetBurnLimitsSet(assetId, perBlock, perAddrHour);
     }
 }
