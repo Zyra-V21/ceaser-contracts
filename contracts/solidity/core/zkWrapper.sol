@@ -5,7 +5,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/utils/Pausable.sol";
-import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 import {IHonkVerifier} from "../interfaces/IVerifier.sol";
 import "../interfaces/IzkWrapper.sol";
@@ -40,13 +40,19 @@ import "../libraries/DenominationLib.sol";
  * │  assetId = uint256(address)     → ERC20 token                   │
  * └─────────────────────────────────────────────────────────────────┘
  */
+/**
+ * @dev Ownership is intended to be held by a multisig (Gnosis Safe on Base)
+ *      after deployment. Ownable2Step is used so the multisig must explicitly
+ *      acceptOwnership(), preventing accidental transfer to a wrong address.
+ *      See AUDIT_RESPONSE.md (N3) in the contracts repo for the governance plan.
+ */
 contract zkWrapper is
     IzkWrapper,
     MerkleTreeComponent,
     RateLimiterComponent,
     ReentrancyGuard,
     Pausable,
-    Ownable
+    Ownable2Step
 {
     using SafeERC20 for IERC20;
     using DenominationLib for uint256;

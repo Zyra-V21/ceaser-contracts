@@ -3,11 +3,9 @@
 Response to *Ceaser Protocol Security Audit Process Doc* (audit period 2026-04-29
 to 2026-04-30, auditor: Enze, audit commit `3b438b24f794e5e1d24f06918dbb341aaa84c86c`).
 
-This PR addresses three of the four findings — **N4 (Critical)**, **N1 (Medium)**
-and **N2 (Suggestion)**. **N3 (Medium)** on owner privilege concentration is
-tracked separately and will be addressed by a multisig hand-over at deploy time
-or by a follow-up migration to OpenZeppelin `AccessControl` with role separation
-(scope decision pending).
+This PR addresses all four findings — **N4 (Critical)**, **N1 (Medium)**,
+**N2 (Suggestion)** and the short-term remediation of **N3 (Medium)** via
+`Ownable2Step` + a multisig hand-over plan at deploy time.
 
 ## N4 — Unconstrained `leaf_index` in nullifier derivation (Critical)
 
@@ -162,6 +160,57 @@ event RelayerFundUpdated(address indexed oldFund, address indexed newFund);
 `zkWrapper.setFeeTreasury` and `zkWrapper.setRelayerFund` now capture the
 previous address and emit the corresponding event after the storage update, so
 off-chain indexers and monitoring can react to changes in fee recipients.
+
+## N3 — Risks of excessive privilege (Medium)
+
+> **Status: short-term remediation applied; long-term plan documented.**
+
+### Short-term remediation (this PR)
+
+`zkWrapper` now inherits OpenZeppelin **`Ownable2Step`** instead of `Ownable`.
+Ownership transfer is now a two-step process:
+
+1. The current owner calls `transferOwnership(newOwner)` — this only marks
+   `newOwner` as *pending*. The current owner keeps all privileges.
+2. `newOwner` must explicitly call `acceptOwnership()` from its own address
+   for the transfer to take effect.
+
+This prevents a wide class of accidents at deploy time — typos in the Safe
+address, copy-paste mistakes, or transfers to a contract that cannot in fact
+sign messages would all leave ownership safely with the deployer until the
+pending address proves it can act.
+
+### Multisig governance plan
+
+After deployment to Base mainnet, ownership is transferred to a **Gnosis Safe
+multisig** (initial configuration: 3-of-5 signatories, hardware wallets where
+available). The Safe then holds the only set of keys able to call:
+
+- `pause()` / `unpause()`
+- `registerAsset(token)`
+- `addRelayer(addr)` / `removeRelayer(addr)`
+- `setFeeTreasury(addr)` / `setRelayerFund(addr)`
+- `setAssetShieldLimits(...)` / `setAssetBurnLimits(...)`
+- `transferOwnership(...)` (future hand-overs)
+
+Concrete deploy sequence:
+
+```text
+1. Deploy zkWrapper with EOA as initial owner.
+2. EOA calls registerAsset for any initial ERC20 assets.
+3. EOA calls transferOwnership(SAFE_ADDRESS).
+4. SAFE_ADDRESS (the multisig) collects threshold signatures and calls
+   acceptOwnership(). Privileges transfer atomically.
+5. EOA key is rotated / retired.
+```
+
+### Longer-term plan (out of scope for this PR)
+
+A follow-up will introduce `AccessControl` with role separation so that the
+fast-response `PAUSER_ROLE` can live on a dedicated guardian EOA (sub-minute
+response to incidents), while value-affecting roles (`ASSET_MANAGER_ROLE`,
+`FEE_MANAGER_ROLE`, `RELAYER_MANAGER_ROLE`, `DEFAULT_ADMIN_ROLE`) stay with
+the multisig.
 
 ## Verification
 
