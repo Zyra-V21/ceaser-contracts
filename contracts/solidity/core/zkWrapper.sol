@@ -5,7 +5,7 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/utils/Pausable.sol";
-import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 import {IHonkVerifier} from "../interfaces/IVerifier.sol";
 import "../interfaces/IzkWrapper.sol";
@@ -40,13 +40,19 @@ import "../libraries/DenominationLib.sol";
  * │  assetId = uint256(address)     → ERC20 token                   │
  * └─────────────────────────────────────────────────────────────────┘
  */
+/**
+ * @dev Ownership is intended to be held by a multisig (Gnosis Safe on Base)
+ *      after deployment. Ownable2Step is used so the multisig must explicitly
+ *      acceptOwnership(), preventing accidental transfer to a wrong address.
+ *      See AUDIT_RESPONSE.md (N3) in the contracts repo for the governance plan.
+ */
 contract zkWrapper is
     IzkWrapper,
     MerkleTreeComponent,
     RateLimiterComponent,
     ReentrancyGuard,
     Pausable,
-    Ownable
+    Ownable2Step
 {
     using SafeERC20 for IERC20;
     using DenominationLib for uint256;
@@ -106,6 +112,10 @@ contract zkWrapper is
         MerkleTreeComponent(_poseidon)
         Ownable(msg.sender)
     {
+        require(_shieldVerifier != address(0), "Invalid shield verifier");
+        require(_transferVerifier != address(0), "Invalid transfer verifier");
+        require(_unshieldVerifier != address(0), "Invalid unshield verifier");
+        require(_poseidon != address(0), "Invalid poseidon");
         require(_feeTreasury != address(0), "Invalid treasury");
         require(_relayerFund != address(0), "Invalid relayer fund");
 
@@ -213,8 +223,8 @@ contract zkWrapper is
         (uint256 protocolFee, uint256 treasuryShare, uint256 relayerAlloc, ) = _calculateFees(amount);
         if (msg.value != amount + protocolFee) revert InsufficientETH();
 
-        // Rate limiting (global per-block + per-address per-hour)
-        _checkShieldLimit(amount, msg.sender);
+        // Rate limiting (per-asset, global per-block + per-address per-hour)
+        _checkShieldLimit(amount, msg.sender, ETH_ASSET_ID);
 
         // Verify UltraHonk proof
         // Public inputs order MUST match shield/src/main.nr: amount, asset_id, commitment
@@ -268,8 +278,8 @@ contract zkWrapper is
         // Calculate fees — user pays amount + protocolFee in tokens
         (uint256 protocolFee, uint256 treasuryShare, uint256 relayerAlloc, ) = _calculateFees(amount);
 
-        // Rate limiting (global per-block + per-address per-hour)
-        _checkShieldLimit(amount, msg.sender);
+        // Rate limiting (per-asset, global per-block + per-address per-hour)
+        _checkShieldLimit(amount, msg.sender, assetId);
 
         // Verify UltraHonk proof
         // Public inputs order MUST match shield/src/main.nr: amount, asset_id, commitment
@@ -369,8 +379,8 @@ contract zkWrapper is
         if (!DenominationLib.isValid(amount)) revert InvalidDenomination(amount);
         if (recipient == address(0)) revert InvalidRecipient();
 
-        // Rate limiting (global per-block + per-address per-hour)
-        _checkBurnLimit(amount, msg.sender);
+        // Rate limiting (per-asset, global per-block + per-address per-hour)
+        _checkBurnLimit(amount, msg.sender, assetId);
 
         // Verify UltraHonk proof
         // Public inputs order MUST match burn/src/main.nr: root, nullifier_hash, amount, asset_id, recipient
@@ -479,13 +489,31 @@ contract zkWrapper is
     /// @notice Update the fee treasury address
     function setFeeTreasury(address _feeTreasury) external onlyOwner {
         require(_feeTreasury != address(0), "Invalid treasury");
+        address old = feeTreasury;
         feeTreasury = _feeTreasury;
+        emit FeeTreasuryUpdated(old, _feeTreasury);
     }
 
     /// @notice Update the relayer fund address
     function setRelayerFund(address _relayerFund) external onlyOwner {
         require(_relayerFund != address(0), "Invalid relayer fund");
+        address old = relayerFund;
         relayerFund = _relayerFund;
+        emit RelayerFundUpdated(old, _relayerFund);
+    }
+
+    /// @notice Configure per-asset shield rate limits (0 = restore defaults)
+    /// @dev SlowMist N1 fix: allows asset-specific quotas so low-value tokens
+    ///      cannot consume the shared global capacity used by ETH or other assets.
+    function setAssetShieldLimits(uint256 assetId, uint256 perBlock, uint256 perAddrHour) external onlyOwner {
+        require(assetId == ETH_ASSET_ID || registeredAssets[assetId] != address(0), "Asset not registered");
+        _setAssetShieldLimits(assetId, perBlock, perAddrHour);
+    }
+
+    /// @notice Configure per-asset burn (unshield) rate limits (0 = restore defaults)
+    function setAssetBurnLimits(uint256 assetId, uint256 perBlock, uint256 perAddrHour) external onlyOwner {
+        require(assetId == ETH_ASSET_ID || registeredAssets[assetId] != address(0), "Asset not registered");
+        _setAssetBurnLimits(assetId, perBlock, perAddrHour);
     }
 
     // ============ RECEIVE ============

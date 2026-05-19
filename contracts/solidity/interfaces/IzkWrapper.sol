@@ -52,6 +52,12 @@ interface IzkWrapper {
     /// @notice Emitted when fees are collected from a shield or unshield
     event FeesCollected(uint256 treasuryAmount, uint256 relayerAmount, uint256 indexed assetId);
 
+    /// @notice Emitted when the fee treasury address is updated
+    event FeeTreasuryUpdated(address indexed oldTreasury, address indexed newTreasury);
+
+    /// @notice Emitted when the relayer fund address is updated
+    event RelayerFundUpdated(address indexed oldFund, address indexed newFund);
+
     // ============ ERRORS ============
 
     error ZeroAmount();

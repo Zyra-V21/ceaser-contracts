@@ -69,12 +69,12 @@ contract zkWrapperHarness is zkWrapper {
 
     // -- Rate limiter state --
 
-    function getBlockShieldTotal(uint256 blockNum) external view returns (uint256) {
-        return blockShieldTotals[blockNum];
+    function getBlockShieldTotal(uint256 assetId, uint256 blockNum) external view returns (uint256) {
+        return blockShieldTotals[assetId][blockNum];
     }
 
-    function getBlockBurnTotal(uint256 blockNum) external view returns (uint256) {
-        return blockBurnTotals[blockNum];
+    function getBlockBurnTotal(uint256 assetId, uint256 blockNum) external view returns (uint256) {
+        return blockBurnTotals[assetId][blockNum];
     }
 
     // -- Fee recipients --
