@@ -479,13 +479,17 @@ contract zkWrapper is
     /// @notice Update the fee treasury address
     function setFeeTreasury(address _feeTreasury) external onlyOwner {
         require(_feeTreasury != address(0), "Invalid treasury");
+        address old = feeTreasury;
         feeTreasury = _feeTreasury;
+        emit FeeTreasuryUpdated(old, _feeTreasury);
     }
 
     /// @notice Update the relayer fund address
     function setRelayerFund(address _relayerFund) external onlyOwner {
         require(_relayerFund != address(0), "Invalid relayer fund");
+        address old = relayerFund;
         relayerFund = _relayerFund;
+        emit RelayerFundUpdated(old, _relayerFund);
     }
 
     /// @notice Configure per-asset shield rate limits (0 = restore defaults)
