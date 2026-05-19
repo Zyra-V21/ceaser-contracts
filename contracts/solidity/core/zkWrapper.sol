@@ -106,6 +106,10 @@ contract zkWrapper is
         MerkleTreeComponent(_poseidon)
         Ownable(msg.sender)
     {
+        require(_shieldVerifier != address(0), "Invalid shield verifier");
+        require(_transferVerifier != address(0), "Invalid transfer verifier");
+        require(_unshieldVerifier != address(0), "Invalid unshield verifier");
+        require(_poseidon != address(0), "Invalid poseidon");
         require(_feeTreasury != address(0), "Invalid treasury");
         require(_relayerFund != address(0), "Invalid relayer fund");
 
